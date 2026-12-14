@@ -126,10 +126,43 @@ const App: React.FC = () => {
     { name: 'Kualifikasi', score: result.scoreQualification, weight: '10%' },
   ];
 
-  const logoUrl = "https://tubankab.go.id/files/2018-04/logo-tuban.jpg";
+  // Logo default menggunakan gambar burung berlatar transparan
+  const [logoUrl, setLogoUrl] = useState<string>('/assets/bird_logo_transparent.png');
+  const [isLogoModalOpen, setIsLogoModalOpen] = useState<boolean>(false);
+  const [tempLogoInput, setTempLogoInput] = useState<string>('');
+  const [logoNotification, setLogoNotification] = useState<string | null>(null);
 
   const handleDownloadPdf = async () => {
-    await generateEvaluationPdf(formData, result);
+    await generateEvaluationPdf(formData, result, logoUrl);
+  };
+
+  const handleApplyLogoUrl = (url: string) => {
+    const trimmed = url.trim();
+    if (!trimmed) return;
+
+    if (trimmed.includes('google.com/search')) {
+      setLogoUrl('/assets/bird_logo_transparent.png');
+      setLogoNotification('Tautan Google Search dikonversi ke gambar burung transparan.');
+    } else {
+      setLogoUrl(trimmed);
+      setLogoNotification(null);
+    }
+    setIsLogoModalOpen(false);
+  };
+
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        if (typeof reader.result === 'string') {
+          setLogoUrl(reader.result);
+          setLogoNotification(null);
+          setIsLogoModalOpen(false);
+        }
+      };
+      reader.readAsDataURL(file);
+    }
   };
 
   const inputClass = "w-full px-4 py-2 rounded-xl border border-slate-200 focus:ring-2 focus:ring-amber-500 focus:border-transparent outline-none transition-all";
@@ -140,8 +173,25 @@ const App: React.FC = () => {
       <header className="bg-gradient-to-r from-amber-600 to-yellow-500 text-white py-8 px-4 shadow-lg sticky top-0 z-50">
         <div className="max-w-6xl mx-auto flex flex-col md:flex-row items-center justify-between gap-4">
           <div className="flex items-center gap-5">
-            <div className="w-20 h-20 bg-white rounded-2xl flex items-center justify-center border border-white/20 shadow-xl overflow-hidden p-1 transition-transform hover:scale-105 duration-300">
-               <img src={logoUrl} alt="Logo Tuban" className="h-full w-auto object-contain drop-shadow-sm" />
+            <div 
+              onClick={() => {
+                setTempLogoInput(logoUrl);
+                setIsLogoModalOpen(true);
+              }}
+              title="Klik untuk mengubah logo"
+              className="w-20 h-20 bg-transparent rounded-2xl flex items-center justify-center overflow-hidden p-1 transition-transform hover:scale-105 duration-300 cursor-pointer relative group"
+            >
+               <img 
+                 src={logoUrl} 
+                 alt="Logo" 
+                 className="h-full w-auto object-contain drop-shadow-md transition-all"
+                 onError={(e) => {
+                   (e.currentTarget as HTMLImageElement).src = '/assets/bird_logo_transparent.png';
+                 }}
+               />
+               <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity rounded-2xl text-[10px] font-bold text-white uppercase text-center p-1 leading-tight">
+                 Ubah Logo
+               </div>
             </div>
             <div>
               <h1 className="text-2xl font-black tracking-tight uppercase leading-tight">Simulasi Evaluasi PPPK KAB. TUBAN</h1>
@@ -154,6 +204,128 @@ const App: React.FC = () => {
           </div>
         </div>
       </header>
+
+      {/* Modal Pengaturan Logo */}
+      {isLogoModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-slate-100 space-y-5 animate-in fade-in zoom-in-95 duration-200">
+            <div className="flex justify-between items-center border-b border-slate-100 pb-3">
+              <h3 className="text-lg font-black text-slate-800">Pengaturan Logo Header & PDF</h3>
+              <button 
+                onClick={() => setIsLogoModalOpen(false)}
+                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center font-bold text-sm"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="flex items-center gap-4 bg-slate-50 p-3 rounded-2xl border border-slate-100">
+              <div className="w-16 h-16 bg-white rounded-xl flex items-center justify-center border border-slate-200 overflow-hidden p-1 shadow-sm shrink-0">
+                <img 
+                  src={logoUrl} 
+                  alt="Preview" 
+                  className="h-full w-auto object-contain"
+                  onError={(e) => {
+                    (e.currentTarget as HTMLImageElement).src = '/assets/bird_logo_transparent.png';
+                  }}
+                />
+              </div>
+              <div className="text-xs text-slate-600">
+                <p className="font-bold text-slate-800">Logo Saat Ini</p>
+                <p className="text-[11px] text-slate-500 break-all line-clamp-2 mt-0.5">{logoUrl}</p>
+              </div>
+            </div>
+
+            {logoNotification && (
+              <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800 font-medium">
+                {logoNotification}
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                Masukkan URL Gambar Langsung (.jpg, .png, .webp)
+              </label>
+              <div className="flex gap-2">
+                <input 
+                  type="text" 
+                  className="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:ring-2 focus:ring-amber-500 outline-none" 
+                  placeholder="https://example.com/gambar-burung.png"
+                  value={tempLogoInput}
+                  onChange={(e) => setTempLogoInput(e.target.value)}
+                />
+                <button
+                  type="button"
+                  onClick={() => handleApplyLogoUrl(tempLogoInput)}
+                  className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-xl font-bold text-xs shrink-0"
+                >
+                  Terapkan
+                </button>
+              </div>
+              <p className="text-[10px] text-slate-400 mt-1 italic">
+                *Catatan: Jika menyalin dari Google Images, gunakan "Salin tautan gambar" (bukan tautan halaman pencarian).
+              </p>
+            </div>
+
+            <div className="border-t border-slate-100 pt-3">
+              <label className="block text-xs font-bold text-slate-700 mb-2">Pilih Cepat Preset</label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLogoUrl('/assets/bird_logo_transparent.png');
+                    setTempLogoInput('/assets/bird_logo_transparent.png');
+                    setLogoNotification(null);
+                    setIsLogoModalOpen(false);
+                  }}
+                  className={`p-3 rounded-xl border text-left flex items-center gap-3 transition-all ${
+                    logoUrl === '/assets/bird_logo_transparent.png' 
+                      ? 'border-amber-500 bg-amber-50/50 text-amber-900 font-bold' 
+                      : 'border-slate-200 hover:bg-slate-50 text-slate-700'
+                  }`}
+                >
+                  <img src="/assets/bird_logo_transparent.png" alt="Burung" className="w-8 h-8 rounded-lg object-contain" />
+                  <div className="text-xs">
+                    <p className="font-bold">Logo Burung</p>
+                    <p className="text-[10px] opacity-75">Background Transparan</p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLogoUrl('https://tubankab.go.id/files/2018-04/logo-tuban.jpg');
+                    setTempLogoInput('https://tubankab.go.id/files/2018-04/logo-tuban.jpg');
+                    setLogoNotification(null);
+                    setIsLogoModalOpen(false);
+                  }}
+                  className={`p-3 rounded-xl border text-left flex items-center gap-3 transition-all ${
+                    logoUrl.includes('tubankab.go.id') 
+                      ? 'border-amber-500 bg-amber-50/50 text-amber-900 font-bold' 
+                      : 'border-slate-200 hover:bg-slate-50 text-slate-700'
+                  }`}
+                >
+                  <img src="https://tubankab.go.id/files/2018-04/logo-tuban.jpg" alt="Tuban" className="w-8 h-8 rounded-lg object-contain" />
+                  <div className="text-xs">
+                    <p className="font-bold">Pemkab Tuban</p>
+                    <p className="text-[10px] opacity-75">Logo Resmi Tuban</p>
+                  </div>
+                </button>
+              </div>
+            </div>
+
+            <div className="border-t border-slate-100 pt-3">
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">Atau Upload Gambar dari Perangkat</label>
+              <input 
+                type="file" 
+                accept="image/*"
+                onChange={handleFileUpload}
+                className="w-full text-xs text-slate-500 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200 cursor-pointer"
+              />
+            </div>
+          </div>
+        </div>
+      )}
 
       <main className="max-w-6xl mx-auto px-4 mt-10 grid grid-cols-1 lg:grid-cols-12 gap-8 flex-grow">
         <div className="lg:col-span-7 space-y-6">

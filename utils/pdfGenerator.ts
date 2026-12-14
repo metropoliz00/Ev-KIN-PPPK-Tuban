@@ -27,7 +27,8 @@ interface LoadedImage {
 
 const loadLogoImage = async (url: string): Promise<LoadedImage | null> => {
   try {
-    const response = await fetch(url, { mode: 'cors' });
+    const safeUrl = url.includes('google.com/search') ? '/assets/bird_logo_transparent.png' : url;
+    const response = await fetch(safeUrl, { mode: 'cors' });
     if (!response.ok) return null;
     const blob = await response.blob();
     const dataUrl = await new Promise<string>((resolve, reject) => {
@@ -53,7 +54,8 @@ const loadLogoImage = async (url: string): Promise<LoadedImage | null> => {
 
 export const generateEvaluationPdf = async (
   formData: EvaluationInput,
-  result: EvaluationResult
+  result: EvaluationResult,
+  customLogoUrl?: string
 ): Promise<void> => {
   const doc = new jsPDF({
     orientation: 'portrait',
@@ -82,28 +84,31 @@ export const generateEvaluationPdf = async (
     doc.rect(i * stepWidth, 0, stepWidth + 0.3, kopHeight, 'F');
   }
 
-  // Kotak putih rounded untuk Logo Kabupaten Tuban
+  // Area Logo
   const logoBoxX = margin;
-  const logoBoxY = 6.5;
-  const logoBoxSize = 21;
+  const logoBoxY = 6;
+  const logoBoxSize = 22;
 
-  // Bayangan halus di belakang kotak logo
-  doc.setFillColor(180, 83, 9);
-  doc.roundedRect(logoBoxX + 0.5, logoBoxY + 0.6, logoBoxSize, logoBoxSize, 3.5, 3.5, 'F');
-
-  // Kotak putih logo
-  doc.setFillColor(255, 255, 255);
-  doc.setDrawColor(254, 243, 199);
-  doc.setLineWidth(0.3);
-  doc.roundedRect(logoBoxX, logoBoxY, logoBoxSize, logoBoxSize, 3.5, 3.5, 'FD');
-
-  // Ambil logo resolusi tinggi dari URL tampilan depan (fallback ke aset lokal)
+  // Ambil logo resolusi tinggi dari URL tampilan depan (fallback ke logo burung transparan / Tuban)
+  const targetLogo = customLogoUrl || '/assets/bird_logo_transparent.png';
   const logoImg =
+    (await loadLogoImage(targetLogo)) ??
+    (await loadLogoImage('/assets/bird_logo_transparent.png')) ??
     (await loadLogoImage('https://tubankab.go.id/files/2018-04/logo-tuban.jpg')) ??
     null;
 
   if (logoImg) {
-    const innerPad = 1.6;
+    // Jika format JPEG (tidak transparan, mis. logo Tuban), beri bingkai putih agar rapi
+    if (logoImg.format !== 'PNG') {
+      doc.setFillColor(180, 83, 9);
+      doc.roundedRect(logoBoxX + 0.5, logoBoxY + 0.6, logoBoxSize, logoBoxSize, 3.5, 3.5, 'F');
+      doc.setFillColor(255, 255, 255);
+      doc.setDrawColor(254, 243, 199);
+      doc.setLineWidth(0.3);
+      doc.roundedRect(logoBoxX, logoBoxY, logoBoxSize, logoBoxSize, 3.5, 3.5, 'FD');
+    }
+
+    const innerPad = logoImg.format === 'PNG' ? 0.5 : 1.6;
     const maxBox = logoBoxSize - innerPad * 2;
     const ratio = logoImg.width / logoImg.height;
     let drawW = maxBox;
@@ -117,6 +122,8 @@ export const generateEvaluationPdf = async (
     const drawY = logoBoxY + (logoBoxSize - drawH) / 2;
     doc.addImage(logoImg.dataUrl, logoImg.format, drawX, drawY, drawW, drawH);
   } else {
+    doc.setFillColor(255, 255, 255);
+    doc.roundedRect(logoBoxX, logoBoxY, logoBoxSize, logoBoxSize, 3.5, 3.5, 'F');
     doc.setTextColor(180, 83, 9);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.5);
