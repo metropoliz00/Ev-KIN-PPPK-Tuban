@@ -194,7 +194,7 @@ const App: React.FC = () => {
                </div>
             </div>
             <div>
-              <h1 className="text-2xl font-black tracking-tight uppercase leading-tight">Simulasi Evaluasi PPPK KAB. TUBAN</h1>
+              <h1 className="text-2xl font-black tracking-tight uppercase leading-tight">Simulasi Evaluasi PPPK Warung Kopi</h1>
               <p className="text-amber-50 font-medium opacity-90 border-t border-white/20 mt-1 pt-1">Sistem Evaluasi Kinerja</p>
             </div>
           </div>

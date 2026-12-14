@@ -136,7 +136,7 @@ export const generateEvaluationPdf = async (
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(12.5);
-  doc.text('SIMULASI EVALUASI PPPK KAB. TUBAN', textX, 14.5);
+  doc.text('SIMULASI EVALUASI PPPK WARUNG KOPI', textX, 14.5);
 
   // Garis pemisah tipis di bawah judul (border-t border-white/20)
   doc.setDrawColor(254, 243, 199);
