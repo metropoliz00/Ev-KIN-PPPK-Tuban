@@ -1,7 +1,8 @@
 
 import React, { useState, useMemo } from 'react';
 import { 
-  EvaluationInput, 
+  EvaluationInput,
+  IntegrityLevel,
 } from './types';
 import { calculateEvaluation, convertShortHoursToTks } from './utils/calculations';
 import InputSection from './components/InputSection';
@@ -47,7 +48,35 @@ const App: React.FC = () => {
     isHealthy: false,
   });
 
-  const result = useMemo(() => calculateEvaluation(formData), [formData]);
+  const convertedTksN = convertShortHoursToTks(formData.discipline.shortHoursN);
+  const totalTksN = Number(formData.discipline.absencesN || 0) + convertedTksN;
+  const convertedTksNMinus1 = convertShortHoursToTks(formData.discipline.shortHoursNMinus1 ?? '');
+  const totalTksNMinus1 = Number(formData.discipline.absencesNMinus1 || 0) + convertedTksNMinus1;
+
+  const effectiveMaxTks =
+    formData.contractType === '5_YEARS'
+      ? Math.max(totalTksN, totalTksNMinus1)
+      : totalTksN;
+
+  const hasOver28Flag =
+    formData.discipline.absentMoreThan28Days ||
+    (formData.contractType === '5_YEARS' && !!formData.discipline.absentMoreThan28DaysNMinus1);
+
+  const lockedIntegrity: IntegrityLevel | null =
+    effectiveMaxTks >= 28 || hasOver28Flag
+      ? 'BERAT'
+      : effectiveMaxTks >= 21
+      ? 'SEDANG'
+      : effectiveMaxTks >= 3
+      ? 'RINGAN'
+      : null;
+
+  const effectiveFormData: EvaluationInput = useMemo(
+    () => (lockedIntegrity ? { ...formData, integrity: lockedIntegrity } : formData),
+    [formData, lockedIntegrity]
+  );
+
+  const result = useMemo(() => calculateEvaluation(effectiveFormData), [effectiveFormData]);
 
   const updateFormData = (path: string, value: any) => {
     const parts = path.split('.');
@@ -63,11 +92,6 @@ const App: React.FC = () => {
       }));
     }
   };
-
-  const convertedTksN = convertShortHoursToTks(formData.discipline.shortHoursN);
-  const totalTksN = Number(formData.discipline.absencesN || 0) + convertedTksN;
-  const convertedTksNMinus1 = convertShortHoursToTks(formData.discipline.shortHoursNMinus1 ?? '');
-  const totalTksNMinus1 = Number(formData.discipline.absencesNMinus1 || 0) + convertedTksNMinus1;
 
   const handleAbsencesNChange = (rawVal: string) => {
     if (rawVal === '') {
@@ -131,9 +155,21 @@ const App: React.FC = () => {
   const [isLogoModalOpen, setIsLogoModalOpen] = useState<boolean>(false);
   const [tempLogoInput, setTempLogoInput] = useState<string>('');
   const [logoNotification, setLogoNotification] = useState<string | null>(null);
+  const [isPdfWarningOpen, setIsPdfWarningOpen] = useState<boolean>(false);
+  const [isDownloadingPdf, setIsDownloadingPdf] = useState<boolean>(false);
 
-  const handleDownloadPdf = async () => {
-    await generateEvaluationPdf(formData, result, logoUrl);
+  const handleOpenPdfWarning = () => {
+    setIsPdfWarningOpen(true);
+  };
+
+  const handleConfirmDownloadPdf = async () => {
+    setIsDownloadingPdf(true);
+    try {
+      await generateEvaluationPdf(effectiveFormData, result, logoUrl);
+    } finally {
+      setIsDownloadingPdf(false);
+      setIsPdfWarningOpen(false);
+    }
   };
 
   const handleApplyLogoUrl = (url: string) => {
@@ -179,17 +215,17 @@ const App: React.FC = () => {
                 setIsLogoModalOpen(true);
               }}
               title="Klik untuk mengubah logo"
-              className="w-20 h-20 bg-transparent rounded-2xl flex items-center justify-center overflow-hidden p-1 transition-transform hover:scale-105 duration-300 cursor-pointer relative group"
+              className="w-20 h-20 bg-white rounded-2xl shadow-lg shadow-amber-900/20 ring-2 ring-amber-100/90 flex items-center justify-center overflow-hidden p-2 transition-transform hover:scale-105 duration-300 cursor-pointer relative group"
             >
                <img 
                  src={logoUrl} 
                  alt="Logo" 
-                 className="h-full w-auto object-contain drop-shadow-md transition-all"
+                 className="w-full h-full object-contain drop-shadow-sm transition-all"
                  onError={(e) => {
                    (e.currentTarget as HTMLImageElement).src = '/assets/bird_logo_transparent.png';
                  }}
                />
-               <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity rounded-2xl text-[10px] font-bold text-white uppercase text-center p-1 leading-tight">
+               <div className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity rounded-2xl text-[10px] font-bold text-white uppercase text-center p-1 leading-tight">
                  Ubah Logo
                </div>
             </div>
@@ -322,6 +358,49 @@ const App: React.FC = () => {
                 onChange={handleFileUpload}
                 className="w-full text-xs text-slate-500 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200 cursor-pointer"
               />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Peringatan Sebelum Download PDF */}
+      {isPdfWarningOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-amber-100 space-y-5 animate-in fade-in zoom-in-95 duration-200">
+            <div className="flex items-start gap-4">
+              <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-600 flex items-center justify-center shrink-0">
+                <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                </svg>
+              </div>
+              <div className="flex-1">
+                <h3 className="text-lg font-black text-slate-800">Peringatan</h3>
+                <p className="mt-2 text-sm font-medium text-slate-600 leading-relaxed">
+                  Hasil skor ini hanyalah sebagai gambaran semata, jangan dijadikan acuan hasil sebenarnya!
+                </p>
+                <p className="mt-2 text-sm font-bold text-amber-700">
+                  Salam Kopi Cangkir Pahit ☕
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-3 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                disabled={isDownloadingPdf}
+                onClick={() => setIsPdfWarningOpen(false)}
+                className="px-4 py-2.5 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 font-bold text-sm transition-colors disabled:opacity-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={isDownloadingPdf}
+                onClick={handleConfirmDownloadPdf}
+                className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-600 to-yellow-500 hover:from-amber-700 hover:to-yellow-600 text-white font-black text-sm shadow-md transition-all active:scale-95 disabled:opacity-60"
+              >
+                {isDownloadingPdf ? 'Memproses PDF...' : 'Konfirmasi & Unduh PDF'}
+              </button>
             </div>
           </div>
         </div>
@@ -541,14 +620,31 @@ const App: React.FC = () => {
           <InputSection title="Integritas & Ketersediaan Jabatan">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label className={labelClass}>Hukuman Disiplin (LHKASN/LHKPN)</label>
-                <select className={inputClass} value={formData.integrity} onChange={e => updateFormData('integrity', e.target.value)}>
+                <div className="flex items-center justify-between gap-2 mb-1.5 ml-1">
+                  <label className="block text-sm font-bold text-slate-700">Hukuman Disiplin (LHKASN/LHKPN)</label>
+                  {lockedIntegrity && (
+                    <span className="text-[10px] font-black bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full uppercase shrink-0">
+                      Terkunci Otomatis
+                    </span>
+                  )}
+                </div>
+                <select
+                  className={`${inputClass} ${lockedIntegrity ? 'bg-slate-100 border-amber-300 text-slate-700 cursor-not-allowed opacity-90' : ''}`}
+                  value={lockedIntegrity ?? formData.integrity}
+                  disabled={lockedIntegrity !== null}
+                  onChange={e => updateFormData('integrity', e.target.value)}
+                >
                   <option value="">-- Pilih Hukuman Disiplin --</option>
                   <option value="NIHIL">Nihil / Tidak Ada Pelanggaran</option>
                   <option value="RINGAN">Ringan</option>
                   <option value="SEDANG">Sedang</option>
                   <option value="BERAT">Berat</option>
                 </select>
+                {lockedIntegrity && (
+                  <p className="text-[11px] font-semibold text-amber-700 mt-1.5 ml-1">
+                    Terkunci ke kategori <strong>{lockedIntegrity === 'RINGAN' ? 'Ringan' : lockedIntegrity === 'SEDANG' ? 'Sedang' : 'Berat'}</strong> (TKS {effectiveMaxTks >= 3 ? `${effectiveMaxTks} hari` : '≥ 28 hari'}).
+                  </p>
+                )}
               </div>
               <div>
                 <label className={labelClass}>Formasi Jabatan (Bobot 10%)</label>
@@ -646,7 +742,7 @@ const App: React.FC = () => {
                 </div>
 
                 <button 
-                  onClick={handleDownloadPdf}
+                  onClick={handleOpenPdfWarning}
                   className="w-full mt-8 bg-gradient-to-r from-red-600 via-rose-600 to-amber-600 hover:from-red-700 hover:via-rose-700 hover:to-amber-700 text-white font-black py-4 rounded-2xl shadow-xl transition-all flex items-center justify-center gap-3 active:scale-95 group"
                 >
                   <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 group-hover:animate-bounce" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -663,10 +759,10 @@ const App: React.FC = () => {
       <footer className="mt-20 py-10 border-t border-slate-200 bg-white">
         <div className="max-w-6xl mx-auto px-4 text-center">
           <p className="text-slate-500 font-bold text-sm tracking-tight">
-            Sistem Evaluasi Kinerja &copy; 2025
+            Sistem Evaluasi Kinerja &copy; 2026
           </p>
           <p className="text-slate-400 text-xs mt-1 font-semibold opacity-80">
-            Dev by Metropoliz00 | Kabupaten Tuban
+            Dev by Metropoliz00 | Tanjung Awar-awar
           </p>
         </div>
       </footer>

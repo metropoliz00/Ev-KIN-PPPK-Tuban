@@ -98,17 +98,15 @@ export const generateEvaluationPdf = async (
     null;
 
   if (logoImg) {
-    // Jika format JPEG (tidak transparan, mis. logo Tuban), beri bingkai putih agar rapi
-    if (logoImg.format !== 'PNG') {
-      doc.setFillColor(180, 83, 9);
-      doc.roundedRect(logoBoxX + 0.5, logoBoxY + 0.6, logoBoxSize, logoBoxSize, 3.5, 3.5, 'F');
-      doc.setFillColor(255, 255, 255);
-      doc.setDrawColor(254, 243, 199);
-      doc.setLineWidth(0.3);
-      doc.roundedRect(logoBoxX, logoBoxY, logoBoxSize, logoBoxSize, 3.5, 3.5, 'FD');
-    }
+    // Bingkai kotak putih tepi rounded dengan bayangan halus sesuai tampilan depan
+    doc.setFillColor(180, 83, 9);
+    doc.roundedRect(logoBoxX + 0.6, logoBoxY + 0.7, logoBoxSize, logoBoxSize, 4, 4, 'F');
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(254, 243, 199);
+    doc.setLineWidth(0.35);
+    doc.roundedRect(logoBoxX, logoBoxY, logoBoxSize, logoBoxSize, 4, 4, 'FD');
 
-    const innerPad = logoImg.format === 'PNG' ? 0.5 : 1.6;
+    const innerPad = 1.8;
     const maxBox = logoBoxSize - innerPad * 2;
     const ratio = logoImg.width / logoImg.height;
     let drawW = maxBox;
@@ -521,7 +519,7 @@ export const generateEvaluationPdf = async (
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7);
   doc.text(
-    'Simulasi Evaluasi Kinerja PPPK Kabupaten Tuban  |  Dev by Metropoliz00 | Kabupaten Tuban',
+    'Sistem Evaluasi Kinerja © 2026  |  Dev by Metropoliz00 | Tanjung Awar-awar',
     pageWidth / 2,
     291,
     { align: 'center' }
