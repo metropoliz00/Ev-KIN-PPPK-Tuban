@@ -26,19 +26,37 @@ const getAbsenceScore = (days: number, isConsecutive: boolean): number => {
 };
 
 /**
+ * Konversi otomatis kekurangan jam kerja ke TKS:
+ * Setiap 7,5 jam kekurangan jam kerja = terhitung 1 hari TKS.
+ */
+export const convertShortHoursToTks = (shortHours: number | ''): number => {
+  if (shortHours === '' || shortHours <= 0) return 0;
+  return Math.floor((shortHours + 1e-9) / 7.5);
+};
+
+/**
  * Menghitung skor disiplin tahunan.
  */
 const calculateYearlyDisciplineScore = (
-  days: number, 
-  shortHours: number, 
+  days: number | '', 
+  shortHours: number | '', 
   isFatalMoreThan28: boolean, 
   isFatalConsecutive10: boolean
 ): number => {
-  let score = getAbsenceScore(days, isFatalConsecutive10 || isFatalMoreThan28 || days >= 28);
+  if (days === '' && shortHours === '' && !isFatalMoreThan28 && !isFatalConsecutive10) {
+    return 0;
+  }
+
+  const numericDays = days === '' ? 0 : days;
+  const numericShortHours = shortHours === '' ? 0 : shortHours;
+  const convertedTks = convertShortHoursToTks(numericShortHours);
+  const totalTks = numericDays + convertedTks;
+
+  let score = getAbsenceScore(totalTks, isFatalConsecutive10 || isFatalMoreThan28 || totalTks >= 28);
   
   if (score === 0) return 0;
 
-  if (shortHours > 157.5) {
+  if (numericShortHours >= 157.5) {
     score -= 10;
   }
 
@@ -46,6 +64,8 @@ const calculateYearlyDisciplineScore = (
 };
 
 const calculateDisciplineScore = (data: DisciplineData, type: ContractType): number => {
+  if (!type) return 0;
+
   if (type === '1_YEAR') {
     return calculateYearlyDisciplineScore(
       data.absencesN, 
@@ -55,8 +75,8 @@ const calculateDisciplineScore = (data: DisciplineData, type: ContractType): num
     );
   } else {
     const scoreNMinus1 = calculateYearlyDisciplineScore(
-      data.absencesNMinus1 || 0, 
-      data.shortHoursNMinus1 || 0, 
+      data.absencesNMinus1 ?? '', 
+      data.shortHoursNMinus1 ?? '', 
       !!data.absentMoreThan28DaysNMinus1, 
       !!data.absent10DaysConsecutiveNMinus1
     );
@@ -105,7 +125,8 @@ const getIntegrityScore = (level: IntegrityLevel): number => {
   }
 };
 
-const getJPScore = (jp: number): number => {
+const getJPScore = (jp: number | ''): number => {
+  if (jp === '') return 0;
   if (jp >= 21) return 100;
   if (jp >= 11) return 80;
   if (jp >= 6) return 60;
@@ -114,6 +135,41 @@ const getJPScore = (jp: number): number => {
 };
 
 export const calculateEvaluation = (input: EvaluationInput): EvaluationResult => {
+  const isFormEmpty =
+    input.contractType === '' &&
+    input.discipline.absencesN === '' &&
+    input.discipline.shortHoursN === '' &&
+    (input.discipline.absencesNMinus1 === '' || input.discipline.absencesNMinus1 === undefined) &&
+    (input.discipline.shortHoursNMinus1 === '' || input.discipline.shortHoursNMinus1 === undefined) &&
+    !input.discipline.absentMoreThan28Days &&
+    !input.discipline.absent10DaysConsecutive &&
+    !input.discipline.absentMoreThan28DaysNMinus1 &&
+    !input.discipline.absent10DaysConsecutiveNMinus1 &&
+    input.skpPredicate === '' &&
+    input.integrity === '' &&
+    input.jobAvailability === '' &&
+    input.behaviorPredicate === '' &&
+    !input.qualification.educationMatched &&
+    input.qualification.trainingJP === '' &&
+    !input.qualification.moocOrientation &&
+    !input.isHealthy;
+
+  if (isFormEmpty) {
+    return {
+      scoreDiscipline: 0,
+      scoreSKP: 0,
+      scoreIntegrity: 0,
+      scoreJob: 0,
+      scoreBehavior: 0,
+      scoreQualification: 0,
+      totalScore: 0,
+      predicate: 'BELUM DIISI',
+      recommendation: 'Silakan lengkapi data evaluasi terlebih dahulu untuk melihat hasil simulasi.',
+      isEligible: false,
+      isHealthy: false
+    };
+  }
+
   if (!input.isHealthy) {
     return {
       scoreDiscipline: 0,
@@ -166,10 +222,13 @@ export const calculateEvaluation = (input: EvaluationInput): EvaluationResult =>
     predicate = 'SANGAT KURANG';
   }
 
-  // Logika Fatal Update: TKS lebih dari atau sama dengan 28 DAN 10 hari berturut-turut
-  const isFatalN = (input.discipline.absencesN >= 28 || input.discipline.absentMoreThan28Days) && input.discipline.absent10DaysConsecutive;
+  // Logika Fatal Update: TKS (termasuk konversi kurang jam 7,5 jam = 1 TKS) >= 28 DAN 10 hari berturut-turut
+  const totalTksN = Number(input.discipline.absencesN || 0) + convertShortHoursToTks(input.discipline.shortHoursN);
+  const totalTksNMinus1 = Number(input.discipline.absencesNMinus1 || 0) + convertShortHoursToTks(input.discipline.shortHoursNMinus1 ?? '');
+
+  const isFatalN = (totalTksN >= 28 || input.discipline.absentMoreThan28Days) && input.discipline.absent10DaysConsecutive;
   const isFatalNMinus1 = input.contractType === '5_YEARS' && (
-    ((input.discipline.absencesNMinus1 || 0) >= 28 || input.discipline.absentMoreThan28DaysNMinus1) && 
+    (totalTksNMinus1 >= 28 || input.discipline.absentMoreThan28DaysNMinus1) && 
     input.discipline.absent10DaysConsecutiveNMinus1
   );
   

@@ -3,7 +3,7 @@ import React, { useState, useMemo } from 'react';
 import { 
   EvaluationInput, 
 } from './types';
-import { calculateEvaluation } from './utils/calculations';
+import { calculateEvaluation, convertShortHoursToTks } from './utils/calculations';
 import InputSection from './components/InputSection';
 import { 
   BarChart, 
@@ -15,18 +15,7 @@ import {
   ResponsiveContainer,
   Cell
 } from 'recharts';
-import { 
-  Document, 
-  Packer, 
-  Paragraph, 
-  TextRun, 
-  Table, 
-  TableRow, 
-  TableCell, 
-  WidthType, 
-  AlignmentType, 
-} from 'docx';
-import saveAs from 'file-saver';
+import { generateEvaluationPdf } from './utils/pdfGenerator';
 
 const App: React.FC = () => {
   const [formData, setFormData] = useState<EvaluationInput>({
@@ -35,27 +24,27 @@ const App: React.FC = () => {
     unitKerja: '',
     tmtAwal: '',
     tmtAkhir: '',
-    contractType: '1_YEAR',
+    contractType: '',
     discipline: {
-      absencesN: 0,
-      shortHoursN: 0,
-      absencesNMinus1: 0,
-      shortHoursNMinus1: 0,
+      absencesN: '',
+      shortHoursN: '',
+      absencesNMinus1: '',
+      shortHoursNMinus1: '',
       absentMoreThan28Days: false,
       absent10DaysConsecutive: false,
       absentMoreThan28DaysNMinus1: false,
       absent10DaysConsecutiveNMinus1: false,
     },
-    skpPredicate: 'BAIK',
-    integrity: 'NIHIL',
-    jobAvailability: 'AVAILABLE',
-    behaviorPredicate: 'BAIK',
+    skpPredicate: '',
+    integrity: '',
+    jobAvailability: '',
+    behaviorPredicate: '',
     qualification: {
-      educationMatched: true,
-      trainingJP: 0,
-      moocOrientation: true,
+      educationMatched: false,
+      trainingJP: '',
+      moocOrientation: false,
     },
-    isHealthy: true,
+    isHealthy: false,
   });
 
   const result = useMemo(() => calculateEvaluation(formData), [formData]);
@@ -75,16 +64,55 @@ const App: React.FC = () => {
     }
   };
 
-  const handleAbsencesNChange = (val: number) => {
+  const convertedTksN = convertShortHoursToTks(formData.discipline.shortHoursN);
+  const totalTksN = Number(formData.discipline.absencesN || 0) + convertedTksN;
+  const convertedTksNMinus1 = convertShortHoursToTks(formData.discipline.shortHoursNMinus1 ?? '');
+  const totalTksNMinus1 = Number(formData.discipline.absencesNMinus1 || 0) + convertedTksNMinus1;
+
+  const handleAbsencesNChange = (rawVal: string) => {
+    if (rawVal === '') {
+      updateFormData('discipline.absencesN', '');
+      return;
+    }
+    const val = Math.max(0, Number(rawVal));
     updateFormData('discipline.absencesN', val);
-    if (val >= 28) {
+    if (val + convertedTksN >= 28) {
       updateFormData('discipline.absentMoreThan28Days', true);
     }
   };
 
-  const handleAbsencesNMinus1Change = (val: number) => {
+  const handleShortHoursNChange = (rawVal: string) => {
+    if (rawVal === '') {
+      updateFormData('discipline.shortHoursN', '');
+      return;
+    }
+    const val = Math.max(0, Number(rawVal));
+    updateFormData('discipline.shortHoursN', val);
+    if (Number(formData.discipline.absencesN || 0) + convertShortHoursToTks(val) >= 28) {
+      updateFormData('discipline.absentMoreThan28Days', true);
+    }
+  };
+
+  const handleAbsencesNMinus1Change = (rawVal: string) => {
+    if (rawVal === '') {
+      updateFormData('discipline.absencesNMinus1', '');
+      return;
+    }
+    const val = Math.max(0, Number(rawVal));
     updateFormData('discipline.absencesNMinus1', val);
-    if (val >= 28) {
+    if (val + convertedTksNMinus1 >= 28) {
+      updateFormData('discipline.absentMoreThan28DaysNMinus1', true);
+    }
+  };
+
+  const handleShortHoursNMinus1Change = (rawVal: string) => {
+    if (rawVal === '') {
+      updateFormData('discipline.shortHoursNMinus1', '');
+      return;
+    }
+    const val = Math.max(0, Number(rawVal));
+    updateFormData('discipline.shortHoursNMinus1', val);
+    if (Number(formData.discipline.absencesNMinus1 || 0) + convertShortHoursToTks(val) >= 28) {
       updateFormData('discipline.absentMoreThan28DaysNMinus1', true);
     }
   };
@@ -100,93 +128,8 @@ const App: React.FC = () => {
 
   const logoUrl = "https://tubankab.go.id/files/2018-04/logo-tuban.jpg";
 
-  const generateWord = async () => {
-    const doc = new Document({
-      sections: [{
-        properties: {},
-        children: [
-          new Paragraph({
-            alignment: AlignmentType.CENTER,
-            children: [
-              new TextRun({ text: "PEMERINTAH KABUPATEN TUBAN", bold: true, size: 28 }),
-            ],
-          }),
-          new Paragraph({
-            alignment: AlignmentType.CENTER,
-            spacing: { after: 200 },
-            children: [
-              new TextRun({ text: "HASIL EVALUASI KINERJA PPPK", bold: true, size: 24 }),
-            ],
-          }),
-          new Paragraph({
-            children: [new TextRun({ text: "A. IDENTITAS PEGAWAI", bold: true, size: 22 })],
-            spacing: { before: 200, after: 120 },
-          }),
-          new Table({
-            width: { size: 100, type: WidthType.PERCENTAGE },
-            rows: [
-              new TableRow({ children: [new TableCell({ children: [new Paragraph("Nama")] }), new TableCell({ children: [new Paragraph(`: ${formData.nama || '-'}`)] })] }),
-              new TableRow({ children: [new TableCell({ children: [new Paragraph("NIP / NI PPPK")] }), new TableCell({ children: [new Paragraph(`: ${formData.nip || '-'}`)] })] }),
-              new TableRow({ children: [new TableCell({ children: [new Paragraph("Unit Kerja")] }), new TableCell({ children: [new Paragraph(`: ${formData.unitKerja || '-'}`)] })] }),
-              new TableRow({ children: [new TableCell({ children: [new Paragraph("Masa Kontrak")] }), new TableCell({ children: [new Paragraph(`: ${formData.contractType === '1_YEAR' ? '1 Tahun' : '5 Tahun'}`)] })] }),
-              new TableRow({ children: [new TableCell({ children: [new Paragraph("Periode Kontrak")] }), new TableCell({ children: [new Paragraph(`: ${formData.tmtAwal || '-'} s.d ${formData.tmtAkhir || '-'}`)] })] }),
-            ],
-          }),
-          new Paragraph({
-            children: [new TextRun({ text: "B. RINCIAN PENILAIAN", bold: true, size: 22 })],
-            spacing: { before: 400, after: 120 },
-          }),
-          new Table({
-            width: { size: 100, type: WidthType.PERCENTAGE },
-            rows: [
-              new TableRow({
-                children: [
-                  new TableCell({ children: [new Paragraph({ children: [new TextRun({ text: "Kriteria", bold: true })] })] }),
-                  new TableCell({ children: [new Paragraph({ children: [new TextRun({ text: "Bobot", bold: true })] })] }),
-                  new TableCell({ children: [new Paragraph({ children: [new TextRun({ text: "Skor (0-100)", bold: true })] })] }),
-                ]
-              }),
-              ...chartData.map(item => new TableRow({
-                children: [
-                  new TableCell({ children: [new Paragraph(item.name)] }),
-                  new TableCell({ children: [new Paragraph(item.weight)] }),
-                  new TableCell({ children: [new Paragraph(item.score.toFixed(1))] }),
-                ]
-              }))
-            ],
-          }),
-          new Paragraph({
-            children: [new TextRun({ text: "C. KESIMPULAN EVALUASI", bold: true, size: 22 })],
-            spacing: { before: 400, after: 120 },
-          }),
-          new Table({
-            width: { size: 100, type: WidthType.PERCENTAGE },
-            rows: [
-              new TableRow({ children: [new TableCell({ children: [new Paragraph("Total Nilai Akhir")] }), new TableCell({ children: [new Paragraph({ children: [new TextRun({ text: result.totalScore.toFixed(2), bold: true })] })] })] }),
-              new TableRow({ children: [new TableCell({ children: [new Paragraph("Predikat Kinerja")] }), new TableCell({ children: [new Paragraph({ children: [new TextRun({ text: result.predicate, bold: true })] })] })] }),
-              new TableRow({ children: [new TableCell({ children: [new Paragraph("Simpulan")] }), new TableCell({ children: [new Paragraph({ children: [new TextRun({ text: result.recommendation, bold: true, color: result.isEligible ? "000000" : "FF0000" })] })] })] }),
-            ],
-          }),
-          new Paragraph({
-            alignment: AlignmentType.RIGHT,
-            spacing: { before: 800 },
-            children: [
-              new TextRun({ text: `Tuban, ${new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}` }),
-            ],
-          }),
-          new Paragraph({
-            alignment: AlignmentType.RIGHT,
-            spacing: { before: 400 },
-            children: [
-              new TextRun({ text: "Petugas Verifikator BKPSDM", italics: true }),
-            ],
-          }),
-        ],
-      }],
-    });
-
-    const blob = await Packer.toBlob(doc);
-    saveAs(blob, `Evaluasi_PPPK_${formData.nama || 'Tanpa_Nama'}.docx`);
+  const handleDownloadPdf = async () => {
+    await generateEvaluationPdf(formData, result);
   };
 
   const inputClass = "w-full px-4 py-2 rounded-xl border border-slate-200 focus:ring-2 focus:ring-amber-500 focus:border-transparent outline-none transition-all";
@@ -201,7 +144,7 @@ const App: React.FC = () => {
                <img src={logoUrl} alt="Logo Tuban" className="h-full w-auto object-contain drop-shadow-sm" />
             </div>
             <div>
-              <h1 className="text-2xl font-black tracking-tight uppercase leading-tight">Evaluasi PPPK KAB. TUBAN</h1>
+              <h1 className="text-2xl font-black tracking-tight uppercase leading-tight">Simulasi Evaluasi PPPK KAB. TUBAN</h1>
               <p className="text-amber-50 font-medium opacity-90 border-t border-white/20 mt-1 pt-1">Sistem Evaluasi Kinerja</p>
             </div>
           </div>
@@ -231,6 +174,7 @@ const App: React.FC = () => {
               <div>
                 <label className={labelClass}>Jenis Kontrak</label>
                 <select className={inputClass} value={formData.contractType} onChange={e => updateFormData('contractType', e.target.value)}>
+                  <option value="">-- Pilih Jenis Kontrak --</option>
                   <option value="1_YEAR">1 Tahun</option>
                   <option value="5_YEARS">5 Tahun</option>
                 </select>
@@ -250,65 +194,6 @@ const App: React.FC = () => {
 
           <InputSection title="Disiplin & Kehadiran" description="Data TKS (Tanpa Keterangan Sah) dan Akumulasi Kekurangan Jam Kerja">
             <div className="space-y-6">
-              <div className="bg-slate-50 p-5 rounded-2xl border border-slate-100 transition-all hover:bg-white hover:shadow-sm">
-                <div className="flex justify-between items-center mb-4">
-                  <h4 className="text-xs font-black text-slate-400 uppercase tracking-widest flex items-center gap-2">
-                    <span className="w-1.5 h-1.5 bg-amber-500 rounded-full"></span>
-                    Penilaian Tahun N (Tahun Berjalan)
-                  </h4>
-                  {formData.contractType === '5_YEARS' && (
-                    <span className="text-[10px] font-black bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full uppercase">Bobot 60%</span>
-                  )}
-                </div>
-                <div className="grid grid-cols-2 gap-4 mb-4">
-                    <div>
-                      <label className={labelClass}>TKS Tahun N (Hari)</label>
-                      <input 
-                        type="number" 
-                        min="0"
-                        className={`${inputClass} ${formData.discipline.absencesN >= 28 ? 'border-red-500 bg-red-50' : ''}`}
-                        value={formData.discipline.absencesN} 
-                        onChange={e => handleAbsencesNChange(Number(e.target.value))} 
-                      />
-                    </div>
-                    <div>
-                      <label className={labelClass}>Kurang Jam Thn N (Jam)</label>
-                      <input 
-                        type="number" 
-                        min="0"
-                        className={`${inputClass} ${formData.discipline.shortHoursN > 157.5 ? 'border-amber-500 bg-amber-50' : ''}`}
-                        value={formData.discipline.shortHoursN} 
-                        onChange={e => updateFormData('discipline.shortHoursN', Number(e.target.value))} 
-                      />
-                    </div>
-                </div>
-                
-                <div className="space-y-3 pt-2 border-t border-slate-200">
-                  <div className={`flex items-center justify-between p-3 rounded-xl border transition-all ${formData.discipline.absentMoreThan28Days ? 'bg-red-50 border-red-200' : 'bg-white border-slate-100 hover:border-red-200'}`}>
-                    <label className="text-sm font-medium text-slate-700 leading-tight pr-4">
-                      Ketidakhadiran tanpa keterangan sah lebih dari atau sama dengan 28 hari (Thn N)
-                    </label>
-                    <input 
-                      type="checkbox" 
-                      className="w-5 h-5 accent-red-600 rounded cursor-pointer" 
-                      checked={formData.discipline.absentMoreThan28Days} 
-                      onChange={e => updateFormData('discipline.absentMoreThan28Days', e.target.checked)} 
-                    />
-                  </div>
-                  <div className={`flex items-center justify-between p-3 rounded-xl border transition-all ${formData.discipline.absent10DaysConsecutive ? 'bg-red-50 border-red-200' : 'bg-white border-slate-100 hover:border-red-200'}`}>
-                    <label className="text-sm font-medium text-slate-700 leading-tight pr-4">
-                      Ketidakhadiran 10 hari berturut-turut tanpa keterangan sah (Thn N)
-                    </label>
-                    <input 
-                      type="checkbox" 
-                      className="w-5 h-5 accent-red-600 rounded cursor-pointer" 
-                      checked={formData.discipline.absent10DaysConsecutive} 
-                      onChange={e => updateFormData('discipline.absent10DaysConsecutive', e.target.checked)} 
-                    />
-                  </div>
-                </div>
-              </div>
-
               {formData.contractType === '5_YEARS' && (
                 <div className="bg-slate-50 p-5 rounded-2xl border border-slate-100 transition-all hover:bg-white hover:shadow-sm">
                    <div className="flex justify-between items-center mb-4">
@@ -324,9 +209,10 @@ const App: React.FC = () => {
                             <input 
                               type="number" 
                               min="0"
-                              className={`${inputClass} ${(formData.discipline.absencesNMinus1 || 0) >= 28 ? 'border-red-500 bg-red-50' : ''}`}
+                              placeholder="0"
+                              className={`${inputClass} ${totalTksNMinus1 >= 28 ? 'border-red-500 bg-red-50' : ''}`}
                               value={formData.discipline.absencesNMinus1} 
-                              onChange={e => handleAbsencesNMinus1Change(Number(e.target.value))} 
+                              onChange={e => handleAbsencesNMinus1Change(e.target.value)} 
                             />
                         </div>
                         <div>
@@ -334,12 +220,23 @@ const App: React.FC = () => {
                             <input 
                               type="number" 
                               min="0"
-                              className={`${inputClass} ${(formData.discipline.shortHoursNMinus1 || 0) > 157.5 ? 'border-amber-500 bg-amber-50' : ''}`}
+                              step="any"
+                              placeholder="0"
+                              className={`${inputClass} ${Number(formData.discipline.shortHoursNMinus1 || 0) >= 157.5 ? 'border-amber-500 bg-amber-50' : ''}`}
                               value={formData.discipline.shortHoursNMinus1} 
-                              onChange={e => updateFormData('discipline.shortHoursNMinus1', Number(e.target.value))} 
+                              onChange={e => handleShortHoursNMinus1Change(e.target.value)} 
                             />
                         </div>
                    </div>
+                   {(formData.discipline.absencesNMinus1 !== '' || formData.discipline.shortHoursNMinus1 !== '') && (
+                     <div className={`mb-4 px-3.5 py-2.5 rounded-xl border text-xs font-semibold flex flex-wrap items-center justify-between gap-2 ${totalTksNMinus1 >= 28 ? 'bg-red-50 border-red-200 text-red-700' : 'bg-blue-50/70 border-blue-200 text-blue-800'}`}>
+                       <span>Konversi kurang jam (7,5 jam = 1 TKS): <strong>+{convertedTksNMinus1} TKS</strong></span>
+                       <span>Total TKS terhitung: <strong>{totalTksNMinus1} Hari</strong></span>
+                       {Number(formData.discipline.shortHoursNMinus1 || 0) >= 157.5 && totalTksNMinus1 < 28 && !formData.discipline.absent10DaysConsecutiveNMinus1 && (
+                         <span className="w-full text-amber-700">Kurang jam &ge; 157,5 jam: <strong>-10 poin</strong></span>
+                       )}
+                     </div>
+                   )}
 
                    <div className="space-y-3 pt-2 border-t border-slate-200">
                     <div className={`flex items-center justify-between p-3 rounded-xl border transition-all ${formData.discipline.absentMoreThan28DaysNMinus1 ? 'bg-red-50 border-red-200' : 'bg-white border-slate-100 hover:border-red-200'}`}>
@@ -367,6 +264,77 @@ const App: React.FC = () => {
                   </div>
                 </div>
               )}
+
+              <div className="bg-slate-50 p-5 rounded-2xl border border-slate-100 transition-all hover:bg-white hover:shadow-sm">
+                <div className="flex justify-between items-center mb-4">
+                  <h4 className="text-xs font-black text-slate-400 uppercase tracking-widest flex items-center gap-2">
+                    <span className="w-1.5 h-1.5 bg-amber-500 rounded-full"></span>
+                    Penilaian Tahun N (Tahun Berjalan)
+                  </h4>
+                  {formData.contractType === '5_YEARS' && (
+                    <span className="text-[10px] font-black bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full uppercase">Bobot 60%</span>
+                  )}
+                </div>
+                <div className="grid grid-cols-2 gap-4 mb-4">
+                    <div>
+                      <label className={labelClass}>TKS Tahun N (Hari)</label>
+                      <input 
+                        type="number" 
+                        min="0"
+                        placeholder="0"
+                        className={`${inputClass} ${totalTksN >= 28 ? 'border-red-500 bg-red-50' : ''}`}
+                        value={formData.discipline.absencesN} 
+                        onChange={e => handleAbsencesNChange(e.target.value)} 
+                      />
+                    </div>
+                    <div>
+                      <label className={labelClass}>Kurang Jam Thn N (Jam)</label>
+                      <input 
+                        type="number" 
+                        min="0"
+                        step="any"
+                        placeholder="0"
+                        className={`${inputClass} ${Number(formData.discipline.shortHoursN || 0) >= 157.5 ? 'border-amber-500 bg-amber-50' : ''}`}
+                        value={formData.discipline.shortHoursN} 
+                        onChange={e => handleShortHoursNChange(e.target.value)} 
+                      />
+                    </div>
+                </div>
+                {(formData.discipline.absencesN !== '' || formData.discipline.shortHoursN !== '') && (
+                  <div className={`mb-4 px-3.5 py-2.5 rounded-xl border text-xs font-semibold flex flex-wrap items-center justify-between gap-2 ${totalTksN >= 28 ? 'bg-red-50 border-red-200 text-red-700' : 'bg-amber-50/70 border-amber-200 text-amber-800'}`}>
+                    <span>Konversi kurang jam (7,5 jam = 1 TKS): <strong>+{convertedTksN} TKS</strong></span>
+                    <span>Total TKS terhitung: <strong>{totalTksN} Hari</strong></span>
+                    {Number(formData.discipline.shortHoursN || 0) >= 157.5 && totalTksN < 28 && !formData.discipline.absent10DaysConsecutive && (
+                      <span className="w-full text-red-700">Kurang jam &ge; 157,5 jam: <strong>-10 poin</strong></span>
+                    )}
+                  </div>
+                )}
+                
+                <div className="space-y-3 pt-2 border-t border-slate-200">
+                  <div className={`flex items-center justify-between p-3 rounded-xl border transition-all ${formData.discipline.absentMoreThan28Days ? 'bg-red-50 border-red-200' : 'bg-white border-slate-100 hover:border-red-200'}`}>
+                    <label className="text-sm font-medium text-slate-700 leading-tight pr-4">
+                      Ketidakhadiran tanpa keterangan sah lebih dari atau sama dengan 28 hari (Thn N)
+                    </label>
+                    <input 
+                      type="checkbox" 
+                      className="w-5 h-5 accent-red-600 rounded cursor-pointer" 
+                      checked={formData.discipline.absentMoreThan28Days} 
+                      onChange={e => updateFormData('discipline.absentMoreThan28Days', e.target.checked)} 
+                    />
+                  </div>
+                  <div className={`flex items-center justify-between p-3 rounded-xl border transition-all ${formData.discipline.absent10DaysConsecutive ? 'bg-red-50 border-red-200' : 'bg-white border-slate-100 hover:border-red-200'}`}>
+                    <label className="text-sm font-medium text-slate-700 leading-tight pr-4">
+                      Ketidakhadiran 10 hari berturut-turut tanpa keterangan sah (Thn N)
+                    </label>
+                    <input 
+                      type="checkbox" 
+                      className="w-5 h-5 accent-red-600 rounded cursor-pointer" 
+                      checked={formData.discipline.absent10DaysConsecutive} 
+                      onChange={e => updateFormData('discipline.absent10DaysConsecutive', e.target.checked)} 
+                    />
+                  </div>
+                </div>
+              </div>
             </div>
           </InputSection>
 
@@ -375,6 +343,7 @@ const App: React.FC = () => {
               <div>
                 <label className={labelClass}>Predikat SKP (Bobot 15%)</label>
                 <select className={inputClass} value={formData.skpPredicate} onChange={e => updateFormData('skpPredicate', e.target.value)}>
+                  <option value="">-- Pilih Predikat SKP --</option>
                   <option value="SANGAT_BAIK">Sangat Baik</option>
                   <option value="BAIK">Baik</option>
                   <option value="BUTUH_PERBAIKAN">Butuh Perbaikan</option>
@@ -384,8 +353,9 @@ const App: React.FC = () => {
                 </select>
               </div>
               <div>
-                <label className={labelClass}>Predikat Perilaku (Bobot 15%)</label>
+                <label className={labelClass}>Perilaku Kerja (360°) (Bobot 15%)</label>
                 <select className={inputClass} value={formData.behaviorPredicate} onChange={e => updateFormData('behaviorPredicate', e.target.value)}>
+                  <option value="">-- Pilih Predikat Perilaku --</option>
                   <option value="SANGAT_BAIK">Sangat Baik</option>
                   <option value="BAIK">Baik</option>
                   <option value="BUTUH_PERBAIKAN">Butuh Perbaikan</option>
@@ -401,6 +371,7 @@ const App: React.FC = () => {
               <div>
                 <label className={labelClass}>Hukuman Disiplin (LHKASN/LHKPN)</label>
                 <select className={inputClass} value={formData.integrity} onChange={e => updateFormData('integrity', e.target.value)}>
+                  <option value="">-- Pilih Hukuman Disiplin --</option>
                   <option value="NIHIL">Nihil / Tidak Ada Pelanggaran</option>
                   <option value="RINGAN">Ringan</option>
                   <option value="SEDANG">Sedang</option>
@@ -410,6 +381,7 @@ const App: React.FC = () => {
               <div>
                 <label className={labelClass}>Formasi Jabatan (Bobot 10%)</label>
                 <select className={inputClass} value={formData.jobAvailability} onChange={e => updateFormData('jobAvailability', e.target.value)}>
+                  <option value="">-- Pilih Formasi Jabatan --</option>
                   <option value="AVAILABLE">Tersedia</option>
                   <option value="NOT_AVAILABLE">Tidak Tersedia</option>
                   <option value="GURU_JAM_KURANG">Guru Jam Kurang (Linearitas)</option>
@@ -426,7 +398,7 @@ const App: React.FC = () => {
               </div>
               <div>
                 <label className={labelClass}>Total JP Pengembangan Kompetensi</label>
-                <input type="number" min="0" className={inputClass} value={formData.qualification.trainingJP} onChange={e => updateFormData('qualification.trainingJP', Number(e.target.value))} />
+                <input type="number" min="0" placeholder="0" className={inputClass} value={formData.qualification.trainingJP} onChange={e => updateFormData('qualification.trainingJP', e.target.value === '' ? '' : Math.max(0, Number(e.target.value)))} />
               </div>
               <div className="flex items-center justify-between p-4 bg-slate-50 rounded-2xl border border-slate-100">
                 <label className="text-sm font-bold text-slate-700">Penyelesaian Orientasi MOOC</label>
@@ -446,13 +418,14 @@ const App: React.FC = () => {
         <div className="lg:col-span-5">
           <div className="sticky top-32 space-y-6">
             <div className="bg-white rounded-[2rem] shadow-2xl border border-slate-100 overflow-hidden transform transition-all">
-              <div className={`p-8 text-white text-center transition-all duration-700 relative ${result.isEligible ? 'bg-slate-900' : 'bg-red-950'}`}>
+              <div className={`p-8 text-white text-center transition-all duration-700 relative ${result.predicate === 'BELUM DIISI' || result.isEligible ? 'bg-slate-900' : 'bg-red-950'}`}>
                 <div className="absolute top-0 right-0 p-4 opacity-10">
                     <svg className="w-24 h-24" fill="currentColor" viewBox="0 0 20 20"><path d="M9 2a1 1 0 000 2h2a1 1 0 100-2H9z" /><path fillRule="evenodd" d="M4 5a2 2 0 012-2 3 3 0 003 3h2a3 3 0 003-3 2 2 0 012 2v11a2 2 0 01-2 2H6a2 2 0 01-2-2V5zm3 4a1 1 0 000 2h.01a1 1 0 100-2H7zm3 0a1 1 0 000 2h3a1 1 0 100-2h-3zm-3 4a1 1 0 100 2h.01a1 1 0 100-2H7zm3 0a1 1 0 100 2h3a1 1 0 100-2h-3z" clipRule="evenodd" /></svg>
                 </div>
                 <h3 className="text-xs font-black opacity-60 uppercase tracking-[0.2em] mb-3">Nilai Akhir Evaluasi</h3>
                 <div className="text-7xl font-black tracking-tighter drop-shadow-lg">{result.totalScore.toFixed(2)}</div>
                 <div className={`mt-5 inline-flex items-center px-6 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest shadow-lg ${
+                  result.predicate === 'BELUM DIISI' ? 'bg-slate-600 text-white' :
                   result.predicate === 'SANGAT BAIK' ? 'bg-emerald-500 text-white' :
                   result.predicate === 'BAIK' ? 'bg-blue-600 text-white' :
                   result.predicate === 'BUTUH PERBAIKAN' ? 'bg-amber-500 text-white' : 'bg-red-600 text-white'
@@ -488,10 +461,12 @@ const App: React.FC = () => {
                 </div>
 
                 <div className={`mt-4 p-6 rounded-[1.5rem] border-2 text-center transition-all ${
+                  result.predicate === 'BELUM DIISI' ? 'bg-slate-50 border-slate-200' :
                   result.isEligible ? 'bg-emerald-50/50 border-emerald-100' : 'bg-red-50/50 border-red-100'
                 }`}>
                   <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3">Simpulan Rekomendasi</p>
                   <p className={`text-sm font-bold leading-relaxed tracking-tight ${
+                    result.predicate === 'BELUM DIISI' ? 'text-slate-600' :
                     result.isEligible ? 'text-emerald-900' : 'text-red-900'
                   }`}>
                     {result.recommendation}
@@ -499,13 +474,13 @@ const App: React.FC = () => {
                 </div>
 
                 <button 
-                  onClick={generateWord}
-                  className="w-full mt-8 bg-slate-900 hover:bg-black text-white font-black py-4.5 rounded-2xl shadow-xl transition-all flex items-center justify-center gap-3 active:scale-95 group"
+                  onClick={handleDownloadPdf}
+                  className="w-full mt-8 bg-gradient-to-r from-red-600 via-rose-600 to-amber-600 hover:from-red-700 hover:via-rose-700 hover:to-amber-700 text-white font-black py-4 rounded-2xl shadow-xl transition-all flex items-center justify-center gap-3 active:scale-95 group"
                 >
                   <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 group-hover:animate-bounce" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                   </svg>
-                  DOWNLOAD HASIL (.DOCX)
+                  DOWNLOAD HASIL (.PDF)
                 </button>
               </div>
             </div>
@@ -519,7 +494,7 @@ const App: React.FC = () => {
             Sistem Evaluasi Kinerja &copy; 2025
           </p>
           <p className="text-slate-400 text-xs mt-1 font-semibold opacity-80">
-            Dev by Dedy Meyga Saputra, S.Pd, M.Pd | Kabupaten Tuban
+            Dev by Metropoliz00 | Kabupaten Tuban
           </p>
         </div>
       </footer>
